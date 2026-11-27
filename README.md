@@ -4,6 +4,7 @@ Majoituskohteiden varauskalenteri. Sivu toimii GitHub Pagesissa, varaukset ja ki
 
 - `index.html`: kalenterisivu (kirjautuminen sähköpostilla ja salasanalla)
 - `supabase/schema.sql`: tietokannan taulut ja käyttöoikeudet (vain `members`-taulun käyttäjät näkevät tiedot)
+- `supabase/uudet-varaukset.sql`: uusien varausten korostus ja kuittaus (aja schema.sql:n jälkeen)
 - `sync/booking_sync.py`: Booking.com iCal → Supabase
 - `.github/workflows/booking-sync.yml`: ajastus
 

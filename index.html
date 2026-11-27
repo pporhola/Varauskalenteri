@@ -12,7 +12,7 @@
 :root {
   --bg: #f3f6f8; --surface: #ffffff; --ink: #17212b; --muted: #5d6b78; --line: #dde4ea;
   --weekend: #eaf0f4; --accent: #1d5d78; --accent-ink: #ffffff; --today: #d2452c;
-  --warn-bg: #fff4d6; --warn-ink: #6b4a00;
+  --warn-bg: #fff4d6; --warn-ink: #6b4a00; --new: #f0a400; --new-bg: #fff6df;
   --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
   --body: "Inter", "Segoe UI", system-ui, sans-serif;
   --dw: 42px; --label-w: 150px;
@@ -22,7 +22,7 @@
   :root {
     --bg: #0f151b; --surface: #17202a; --ink: #e6edf3; --muted: #95a3b0; --line: #2a3643;
     --weekend: #1c2732; --accent: #6fb7d6; --accent-ink: #0c1a22; --today: #ff7a5c;
-    --warn-bg: #3a2f12; --warn-ink: #f5d98a; color-scheme: dark;
+    --warn-bg: #3a2f12; --warn-ink: #f5d98a; --new: #ffc53d; --new-bg: #33290f; color-scheme: dark;
   }
 }
 * { box-sizing: border-box; }
@@ -72,6 +72,14 @@ button, select, input, textarea { font: inherit; color: inherit; }
 .bar { position: absolute; height: 30px; border-radius: 6px; border: 0; padding: 0 7px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; z-index: 1; box-shadow: 0 1px 0 rgba(0,0,0,0.12); text-align: left; }
 .bar .p { font-weight: 400; opacity: 0.85; }
 .bar.unsure { outline: 2px dashed currentColor; outline-offset: -3px; }
+.bar.new { box-shadow: 0 0 0 3px var(--new); animation: newpulse 1.6s ease-in-out infinite; z-index: 2; }
+.bar .nb { background: var(--new); color: #1a1300; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; padding: 1px 5px; border-radius: 4px; }
+@keyframes newpulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--new) 35%, transparent); } }
+.newbox { background: var(--new-bg); border: 2px solid var(--new); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; }
+.newbox h2 { font-size: 1rem; }
+.newbox ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.newbox li button { border: 0; background: none; padding: 2px 0; cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.newbox .actions { justify-content: flex-start; }
 .bar.cl { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .bar.cr { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .empty { padding: 28px 16px; color: var(--muted); text-align: center; }
@@ -113,7 +121,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
   .form { grid-template-columns: 1fr; }
   h1 { font-size: 1.4rem; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
@@ -152,6 +160,11 @@ button, select, input, textarea { font: inherit; color: inherit; }
   </header>
 
   <div class="notice" id="notice" hidden></div>
+  <section class="newbox" id="newBox" hidden aria-live="polite">
+    <h2 id="newTitle"></h2>
+    <ul id="newList"></ul>
+    <div class="actions"><button class="btn primary" id="ackBtn" type="button">Kuittaa nähdyksi</button></div>
+  </section>
   <div class="board" id="board"><div class="empty">Ladataan varauksia…</div></div>
 
   <div class="legend">
@@ -247,14 +260,24 @@ button, select, input, textarea { font: inherit; color: inherit; }
 
   // ---------- data ----------
   const fromRow = r => ({ id: r.id, unit: r.unit, guest: r.guest, start: r.start_date, end: r.end_date, party: r.party,
-    time: r.arrival_time, note: r.note, unsure: r.unsure, source: r.source, bookingUid: r.booking_uid });
+    time: r.arrival_time, note: r.note, unsure: r.unsure, source: r.source, bookingUid: r.booking_uid,
+    createdAt: r.created_at || null, createdBy: (r.created_by || "").toLowerCase() });
+  let myEmail = "", lastSeen = null;
+  const isNew = b => !!(lastSeen && b.createdAt && new Date(b.createdAt) > lastSeen && b.createdBy !== myEmail);
   async function load() {
-    const [u, b] = await Promise.all([
+    const [u, b, m] = await Promise.all([
       sb.from("units").select("*").order("sort_order"),
-      sb.from("bookings").select("*")
+      sb.from("bookings").select("*"),
+      sb.from("members").select("*")
     ]);
     if (u.error || b.error) { showNotice("Varauksia ei saatu haettua. Tarkista verkkoyhteys ja lataa sivu uudelleen."); return; }
     units = u.data; bookings = b.data.map(fromRow); loaded = true;
+    const me = !m.error && m.data.find(r => (r.email || "").toLowerCase() === myEmail);
+    if (me && "last_seen" in me) {
+      if (me.last_seen) lastSeen = new Date(me.last_seen);
+      else { lastSeen = new Date(); sb.from("members").update({ last_seen: lastSeen.toISOString() }).eq("email", me.email).then(() => {}); }
+    }
+    renderNew();
     if (!units.length) {
       const m = await sb.from("members").select("email");
       if (!m.error && !m.data.length) showNotice("Tunnuksellasi ei ole vielä pääsyä tähän kalenteriin. Pyydä ylläpitäjää lisäämään sähköpostiosoitteesi.");
@@ -326,10 +349,12 @@ button, select, input, textarea { font: inherit; color: inherit; }
         let left = (s - start) * dw + dw / 2 + 1, right = (e - start) * dw + dw / 2 - 1;
         const clipL = left < 0, clipR = right > width;
         left = Math.max(0, left); right = Math.min(width, right);
-        const bar = el("button", "bar" + (bk.unsure ? " unsure" : "") + (clipL ? " cl" : "") + (clipR ? " cr" : ""));
+        const fresh = isNew(bk);
+        const bar = el("button", "bar" + (fresh ? " new" : "") + (bk.unsure ? " unsure" : "") + (clipL ? " cl" : "") + (clipR ? " cr" : ""));
         bar.type = "button";
         bar.style.left = left + "px"; bar.style.width = Math.max(10, right - left) + "px"; bar.style.top = (4 + bk._lane * 36) + "px";
         bar.style.background = u.color; bar.style.color = textOn(u.color);
+        if (fresh) bar.append(el("span", "nb", "UUSI"));
         bar.append(document.createTextNode((clipL ? "‹ " : "") + (bk.guest || "Nimetön")));
         if (bk.party) bar.append(el("span", "p", bk.party));
         if (bk.time) bar.append(el("span", "p", "klo " + bk.time));
@@ -347,6 +372,32 @@ button, select, input, textarea { font: inherit; color: inherit; }
     board.append(grid);
     renderLists();
   }
+  function renderNew() {
+    const items = bookings.filter(isNew).sort((p, q) => p.start.localeCompare(q.start));
+    document.title = (items.length ? "(" + items.length + ") " : "") + "Varauskalenteri";
+    $("newBox").hidden = !items.length;
+    if (!items.length) return;
+    $("newTitle").textContent = items.length === 1 ? "1 uusi varaus edellisen kuittauksesi jälkeen" : items.length + " uutta varausta edellisen kuittauksesi jälkeen";
+    const ul = $("newList"); ul.textContent = "";
+    for (const b of items) {
+      const u = unitById(b.unit) || { name: "?" };
+      const li = el("li"), btn = el("button", null,
+        u.name + ": " + (b.guest || "Nimetön") + (b.party ? " (" + b.party + ")" : "") + ", " + fmt(toN(b.start)) + " – " + fmt(toN(b.end)) +
+        (b.createdBy ? ", lisääjä " + b.createdBy : b.source === "booking.com" ? ", Booking.com" : ""));
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        const d = new Date(toN(b.start) * DAY); ym = { y: d.getUTCFullYear(), m: d.getUTCMonth() }; render(); openBooking(b);
+      });
+      li.append(btn); ul.append(li);
+    }
+  }
+  $("ackBtn").addEventListener("click", async () => {
+    const t = new Date();
+    const { error } = await sb.from("members").update({ last_seen: t.toISOString() }).eq("email", myEmail);
+    if (error) { showNotice("Kuittaus ei onnistunut. Yritä uudelleen."); return; }
+    lastSeen = t; renderNew(); render();
+  });
+
   function renderLists() {
     const fill = (id, key) => {
       const box = $(id); box.textContent = "";
@@ -486,6 +537,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
   function showApp(session) {
     $("loginView").hidden = true; $("appView").hidden = false;
     $("userEmail").textContent = session.user.email || "";
+    myEmail = (session.user.email || "").toLowerCase();
     if (!started) { started = true; render(); load(); subscribe(); }
   }
   function showLogin() { $("appView").hidden = true; $("loginView").hidden = false; started = false; units = []; bookings = []; loaded = false; }
