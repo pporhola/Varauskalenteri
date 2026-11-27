@@ -157,5 +157,26 @@ def main():
         sys.exit(1)
 
 
+def explain(exc):
+    """Virheen syy ilman salaisuuksia; näkyy GitHubin Annotations-osiossa."""
+    if isinstance(exc, KeyError):
+        return f"Salaisuus tai asetus puuttuu: {exc.args[0]}"
+    if isinstance(exc, json.JSONDecodeError):
+        return "BOOKING_ICAL ei ole kelvollista JSONia (kopioi booking-ical.json kokonaan, aaltosulkeineen)"
+    if isinstance(exc, urllib.error.HTTPError):
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", errors="replace")[:300]
+        except Exception:
+            pass
+        return f"Supabase vastasi {exc.code}: {body}"
+    return f"{type(exc).__name__}: {str(exc)[:300]}"
+
+
 if __name__ == "__main__":
-    main()
+    import urllib.error
+    try:
+        main()
+    except Exception as exc:  # noqa: BLE001
+        print(f"::error::{explain(exc)}")
+        sys.exit(1)

@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: "7 * * * *"   # kerran tunnissa
   workflow_dispatch: {}    # käsin ajo Actions-välilehdeltä
+  push:                    # ajo myös kun synkronointia muutetaan
+    branches: [main]
+    paths: ["sync/**", ".github/workflows/booking-sync.yml"]
 
 permissions:
   actions: write   # ajastuksen pitäminen päällä
