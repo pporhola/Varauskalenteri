@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Varauskalenteri</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: a resource timeline — units as rows, nights as columns, bookings as bars from check-in noon to check-out noon. */
+:root {
+  --bg: #f3f6f8; --surface: #ffffff; --ink: #17212b; --muted: #5d6b78; --line: #dde4ea;
+  --weekend: #eaf0f4; --accent: #1d5d78; --accent-ink: #ffffff; --today: #d2452c;
+  --warn-bg: #fff4d6; --warn-ink: #6b4a00;
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --dw: 42px; --label-w: 150px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f151b; --surface: #17202a; --ink: #e6edf3; --muted: #95a3b0; --line: #2a3643;
+    --weekend: #1c2732; --accent: #6fb7d6; --accent-ink: #0c1a22; --today: #ff7a5c;
+    --warn-bg: #3a2f12; --warn-ink: #f5d98a; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 14px; }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px; max-width: 1500px; margin: 0 auto; display: grid; gap: 16px; }
+h1 { font-family: var(--display); font-weight: 700; font-size: 1.7rem; margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+h2 { font-family: var(--display); font-weight: 600; font-size: 1.15rem; margin: 0; }
+.top { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; justify-content: space-between; }
+.sub { color: var(--muted); margin: 4px 0 0; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button, select, input, textarea { font: inherit; color: inherit; }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.btn.danger { color: var(--today); }
+.btn.danger.armed { background: var(--today); color: #fff; border-color: var(--today); }
+.btn.link { border: 0; background: none; padding: 4px 6px; color: var(--muted); text-decoration: underline; }
+.btn:focus-visible, .bar:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.period { font-family: var(--display); font-weight: 600; font-size: 1.05rem; min-width: 10ch; text-align: center; font-variant-numeric: tabular-nums; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: var(--surface); padding: 7px 10px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.notice { background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px; padding: 8px 12px; }
+.userbar { display: flex; gap: 6px; align-items: center; justify-content: flex-end; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+
+.board { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; position: relative; }
+.grid { position: relative; min-width: min-content; }
+.row { display: flex; border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: 0; }
+.label { position: sticky; left: 0; z-index: 3; width: var(--label-w); flex: 0 0 var(--label-w); background: var(--surface); border-right: 1px solid var(--line); padding: 8px 10px; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; flex: 0 0 12px; }
+.label small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; }
+.track { position: relative; flex: 0 0 auto; cursor: copy; }
+.track.ro { cursor: default; }
+.cell { position: absolute; top: 0; bottom: 0; width: var(--dw); border-right: 1px solid var(--line); }
+.cell.we { background: var(--weekend); }
+.cell.ms { border-left: 2px solid var(--muted); }
+.todayline { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--today); z-index: 2; pointer-events: none; }
+.head .label { font-weight: 500; color: var(--muted); font-size: 12px; }
+.day { position: absolute; top: 0; width: var(--dw); text-align: center; font-variant-numeric: tabular-nums; padding-top: 4px; line-height: 1.15; }
+.day b { display: block; font-size: 13px; }
+.day span { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.day.today b { color: var(--today); }
+.mlabel { position: absolute; top: 4px; font-family: var(--display); font-weight: 600; font-size: 13px; padding-left: 6px; white-space: nowrap; }
+.bar { position: absolute; height: 30px; border-radius: 6px; border: 0; padding: 0 7px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; z-index: 1; box-shadow: 0 1px 0 rgba(0,0,0,0.12); text-align: left; }
+.bar .p { font-weight: 400; opacity: 0.85; }
+.bar.unsure { outline: 2px dashed currentColor; outline-offset: -3px; }
+.bar.cl { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.bar.cr { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.empty { padding: 28px 16px; color: var(--muted); text-align: center; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 12px; }
+.legend i { display: inline-block; width: 22px; height: 10px; border-radius: 3px; vertical-align: middle; margin-right: 6px; background: var(--muted); }
+.legend i.u { background: transparent; outline: 2px dashed var(--muted); outline-offset: -2px; }
+
+.lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.ev { display: grid; grid-template-columns: 74px 1fr; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.ev:first-of-type { border-top: 0; }
+.ev .d { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+.ev .d b { display: block; color: var(--ink); font-size: 14px; }
+.ev .t { min-width: 0; }
+.ev .t small { color: var(--muted); display: block; }
+.chip { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; margin-right: 6px; font-weight: 600; }
+
+.overlay { position: fixed; inset: 0; background: rgba(10, 18, 26, 0.45); display: grid; place-items: center; z-index: 20; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.modal { background: var(--surface); border-radius: 12px; width: min(520px, 100%); max-height: 100%; overflow: auto; padding: 18px 20px; display: grid; gap: 14px; box-shadow: 0 20px 50px rgba(0,0,0,0.3); }
+.form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form .full { grid-column: 1 / -1; }
+.field { display: grid; gap: 4px; min-width: 0; }
+.field label { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: 0.02em; }
+.field input, .field select, .field textarea { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); width: 100%; }
+.check { display: flex; gap: 8px; align-items: center; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+.actions div { display: flex; gap: 8px; flex-wrap: wrap; }
+.msg { font-size: 13px; min-height: 1em; }
+.msg.err { color: var(--today); }
+.unitrow { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: center; }
+.unitrow input[type=color] { width: 44px; height: 36px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.unitrow input[type=text] { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); min-width: 0; }
+
+.login { min-height: 100vh; display: grid; place-items: center; padding: 24px max(16px, env(safe-area-inset-left, 0px)); }
+.login form { width: min(380px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px; display: grid; gap: 14px; }
+@media (max-width: 600px) {
+  :root { --dw: 36px; --label-w: 104px; }
+  .form { grid-template-columns: 1fr; }
+  h1 { font-size: 1.4rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="login" id="loginView" hidden>
+  <form id="loginForm" novalidate>
+    <h1>Varauskalenteri</h1>
+    <p class="sub" style="margin:0">Kirjaudu sisään nähdäksesi varaukset.</p>
+    <div class="field"><label for="l-email">Sähköposti</label><input id="l-email" type="email" autocomplete="username" required></div>
+    <div class="field"><label for="l-pass">Salasana</label><input id="l-pass" type="password" autocomplete="current-password" required></div>
+    <div class="msg" id="loginMsg" role="status"></div>
+    <button class="btn primary" type="submit" id="loginBtn">Kirjaudu</button>
+  </form>
+</div>
+
+<div class="wrap" id="appView" hidden>
+  <div class="userbar"><span id="userEmail"></span><button class="btn link" id="pwBtn" type="button">Vaihda salasana</button><button class="btn link" id="logoutBtn" type="button">Kirjaudu ulos</button></div>
+  <header class="top">
+    <div>
+      <h1>Majoitusten varauskalenteri</h1>
+      <p class="sub">Palkki alkaa saapumispäivästä ja päättyy lähtöpäivään. Klikkaa tyhjää kohtaa lisätäksesi varauksen, palkkia muokataksesi.</p>
+    </div>
+    <div class="toolbar">
+      <button class="btn" id="prev" aria-label="Edellinen kuukausi">‹</button>
+      <div class="period" id="period"></div>
+      <button class="btn" id="next" aria-label="Seuraava kuukausi">›</button>
+      <button class="btn" id="todayBtn">Tänään</button>
+      <div class="seg" role="group" aria-label="Näytettävä jakso">
+        <button data-m="1" aria-pressed="false">1 kk</button>
+        <button data-m="2" aria-pressed="true">2 kk</button>
+        <button data-m="3" aria-pressed="false">3 kk</button>
+      </div>
+      <button class="btn" id="unitsBtn">Kohteet</button>
+      <button class="btn primary" id="newBtn">+ Uusi varaus</button>
+    </div>
+  </header>
+
+  <div class="notice" id="notice" hidden></div>
+  <div class="board" id="board"><div class="empty">Ladataan varauksia…</div></div>
+
+  <div class="legend">
+    <span><i></i>Varaus (nimi ja henkilömäärä, esim. 2+2 = aikuiset + lapset)</span>
+    <span><i class="u"></i>Katkoviiva = tarkistettava</span>
+    <span><i style="background:var(--today);width:2px"></i>Tämä päivä</span>
+  </div>
+
+  <section class="lists">
+    <div class="panel"><h2>Saapuvat, seuraavat 14 päivää</h2><div id="arrivals"></div></div>
+    <div class="panel"><h2>Lähtevät, seuraavat 14 päivää</h2><div id="departures"></div></div>
+  </section>
+</div>
+
+<div class="overlay" id="bkOverlay" hidden>
+  <form class="modal" id="bkForm" novalidate>
+    <h2 id="bkTitle">Uusi varaus</h2>
+    <div class="form">
+      <div class="field full"><label for="f-unit">Kohde</label><select id="f-unit" required></select></div>
+      <div class="field full"><label for="f-guest">Vieras / varaaja</label><input id="f-guest" type="text" required autocomplete="off"></div>
+      <div class="field"><label for="f-start">Saapuminen</label><input id="f-start" type="date" required></div>
+      <div class="field"><label for="f-end">Lähtö</label><input id="f-end" type="date" required></div>
+      <div class="field"><label for="f-party">Henkilöt (esim. 2+2)</label><input id="f-party" type="text" autocomplete="off"></div>
+      <div class="field"><label for="f-time">Saapumisaika</label><input id="f-time" type="text" placeholder="esim. 21.00" autocomplete="off"></div>
+      <div class="field full"><label for="f-note">Lisätiedot</label><textarea id="f-note" rows="2"></textarea></div>
+      <label class="check full"><input id="f-unsure" type="checkbox"> Tarkistettava</label>
+      <p class="sub full" id="f-source" style="margin:0"></p>
+    </div>
+    <div class="msg" id="bkMsg" role="status"></div>
+    <div class="actions">
+      <div><button type="button" class="btn danger" id="bkDelete" hidden>Poista</button></div>
+      <div><button type="button" class="btn" id="bkCancel">Peruuta</button><button type="submit" class="btn primary" id="bkSave">Tallenna</button></div>
+    </div>
+  </form>
+</div>
+
+<div class="overlay" id="unOverlay" hidden>
+  <div class="modal">
+    <h2>Kohteet</h2>
+    <p class="sub" style="margin:0">Lisää uusia majoituskohteita tai muuta nimeä ja väriä. Muutokset tallentuvat heti.</p>
+    <div id="unitList" style="display:grid;gap:8px"></div>
+    <div class="unitrow">
+      <input type="color" id="nu-color" value="#8fb0c9" aria-label="Uuden kohteen väri">
+      <input type="text" id="nu-name" placeholder="Uuden kohteen nimi" aria-label="Uuden kohteen nimi">
+      <button class="btn primary" id="nu-add" type="button">Lisää</button>
+    </div>
+    <div class="msg" id="unMsg" role="status"></div>
+    <div class="actions"><div></div><div><button class="btn" id="unClose" type="button">Sulje</button></div></div>
+  </div>
+</div>
+
+<div class="overlay" id="pwOverlay" hidden>
+  <form class="modal" id="pwForm" novalidate>
+    <h2>Vaihda salasana</h2>
+    <div class="field"><label for="pw1">Uusi salasana (vähintään 10 merkkiä)</label><input id="pw1" type="password" autocomplete="new-password"></div>
+    <div class="field"><label for="pw2">Uusi salasana uudelleen</label><input id="pw2" type="password" autocomplete="new-password"></div>
+    <div class="msg" id="pwMsg" role="status"></div>
+    <div class="actions"><div></div><div><button class="btn" id="pwCancel" type="button">Peruuta</button><button class="btn primary" type="submit">Vaihda</button></div></div>
+  </form>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script>
+(() => {
+  const SUPABASE_URL = "https://onrjbjxskjknuzyvzhdh.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_fjpoc3_dYzMgEciQEq0Mow_FZpzstnj";
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  const DAY = 86400000;
+  const toN = s => Math.round(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / DAY);
+  const toS = n => new Date(n * DAY).toISOString().slice(0, 10);
+  const now = new Date();
+  const TODAY = Math.round(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / DAY);
+  const MONTHS = ["tammikuu","helmikuu","maaliskuu","huhtikuu","toukokuu","kesäkuu","heinäkuu","elokuu","syyskuu","lokakuu","marraskuu","joulukuu"];
+  const WD = ["su","ma","ti","ke","to","pe","la"];
+  const $ = id => document.getElementById(id);
+  const fmt = n => { const d = new Date(n * DAY); return WD[d.getUTCDay()] + " " + d.getUTCDate() + "." + (d.getUTCMonth() + 1) + "."; };
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const dwPx = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--dw")) || 42;
+
+  let units = [], bookings = [], loaded = false;
+  let ym = { y: now.getFullYear(), m: now.getMonth() };
+  let span = 2;
+  try { const s = +localStorage.getItem("vk-span"); if (s >= 1 && s <= 3) span = s; } catch (e) {}
+
+  function textOn(hex) {
+    const h = (hex || "#888888").replace("#", "");
+    const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55 ? "#141c24" : "#ffffff";
+  }
+  const unitById = id => units.find(u => u.id === id);
+
+  // ---------- data ----------
+  const fromRow = r => ({ id: r.id, unit: r.unit, guest: r.guest, start: r.start_date, end: r.end_date, party: r.party,
+    time: r.arrival_time, note: r.note, unsure: r.unsure, source: r.source, bookingUid: r.booking_uid });
+  async function load() {
+    const [u, b] = await Promise.all([
+      sb.from("units").select("*").order("sort_order"),
+      sb.from("bookings").select("*")
+    ]);
+    if (u.error || b.error) { showNotice("Varauksia ei saatu haettua. Tarkista verkkoyhteys ja lataa sivu uudelleen."); return; }
+    units = u.data; bookings = b.data.map(fromRow); loaded = true;
+    if (!units.length) {
+      const m = await sb.from("members").select("email");
+      if (!m.error && !m.data.length) showNotice("Tunnuksellasi ei ole vielä pääsyä tähän kalenteriin. Pyydä ylläpitäjää lisäämään sähköpostiosoitteesi.");
+    } else $("notice").hidden = true;
+    render(); if (!$("unOverlay").hidden) renderUnits();
+  }
+  let reloadTimer;
+  const scheduleReload = () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(load, 300); };
+  function subscribe() {
+    sb.channel("kalenteri")
+      .on("postgres_changes", { event: "*", schema: "public", table: "bookings" }, scheduleReload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "units" }, scheduleReload)
+      .subscribe();
+  }
+  function showNotice(t) { const n = $("notice"); n.textContent = t; n.hidden = false; }
+  function errText(e) { return "Tallennus ei onnistunut" + (e && e.message ? ": " + e.message : "") + ". Yritä uudelleen."; }
+
+  // ---------- render ----------
+  function range() {
+    const start = Math.round(Date.UTC(ym.y, ym.m, 1) / DAY);
+    const end = Math.round(Date.UTC(ym.y, ym.m + span, 1) / DAY);
+    return { start, end, days: end - start };
+  }
+  function render() {
+    const { start, end, days } = range();
+    const dw = dwPx();
+    const a = new Date(start * DAY), b = new Date((end - 1) * DAY);
+    $("period").textContent = span === 1 ? cap(MONTHS[a.getUTCMonth()]) + " " + a.getUTCFullYear()
+      : cap(MONTHS[a.getUTCMonth()]).slice(0, 3) + " – " + cap(MONTHS[b.getUTCMonth()]).slice(0, 3) + " " + b.getUTCFullYear();
+    document.querySelectorAll(".seg button").forEach(x => x.setAttribute("aria-pressed", String(+x.dataset.m === span)));
+    const board = $("board"); board.textContent = "";
+    if (!loaded) { board.append(el("div", "empty", "Ladataan varauksia…")); return; }
+    if (!units.length) { board.append(el("div", "empty", "Ei kohteita. Lisää ensimmäinen majoituskohde Kohteet-painikkeesta.")); renderLists(); return; }
+
+    const grid = el("div", "grid"), width = days * dw;
+    const head = el("div", "row head"); head.append(el("div", "label", "Kohde"));
+    const ht = el("div", "track ro"); ht.style.width = width + "px"; ht.style.height = "52px";
+    for (let i = 0; i < days; i++) {
+      const n = start + i, d = new Date(n * DAY), wd = d.getUTCDay();
+      const c = el("div", "cell" + (wd === 0 || wd === 6 ? " we" : "") + (d.getUTCDate() === 1 && i > 0 ? " ms" : ""));
+      c.style.left = i * dw + "px"; ht.append(c);
+      const dd = el("div", "day" + (n === TODAY ? " today" : "")); dd.style.left = i * dw + "px"; dd.style.top = "20px";
+      dd.append(el("b", null, String(d.getUTCDate())), el("span", null, WD[wd])); ht.append(dd);
+      if (d.getUTCDate() === 1) { const ml = el("div", "mlabel", cap(MONTHS[d.getUTCMonth()]) + " " + d.getUTCFullYear()); ml.style.left = i * dw + "px"; ht.append(ml); }
+    }
+    head.append(ht); grid.append(head);
+
+    for (const u of units) {
+      const list = bookings.filter(x => x.unit === u.id && toN(x.end) > start && toN(x.start) < end).sort((p, q) => p.start.localeCompare(q.start));
+      const lanes = [];
+      for (const bk of list) {
+        let li = lanes.findIndex(lastEnd => lastEnd <= toN(bk.start));
+        if (li < 0) { li = lanes.length; lanes.push(0); }
+        lanes[li] = toN(bk.end); bk._lane = li;
+      }
+      const row = el("div", "row"), lab = el("div", "label");
+      const sw = el("span", "swatch"); sw.style.background = u.color;
+      const nm = el("div"); nm.append(document.createTextNode(u.name), el("small", null, list.length + (list.length === 1 ? " varaus" : " varausta") + " jaksolla"));
+      lab.append(sw, nm); row.append(lab);
+      const tr = el("div", "track"); tr.style.width = width + "px"; tr.style.height = (Math.max(1, lanes.length) * 36 + 8) + "px";
+      for (let i = 0; i < days; i++) {
+        const d = new Date((start + i) * DAY), wd = d.getUTCDay();
+        const c = el("div", "cell" + (wd === 0 || wd === 6 ? " we" : "") + (d.getUTCDate() === 1 && i > 0 ? " ms" : ""));
+        c.style.left = i * dw + "px"; tr.append(c);
+      }
+      if (TODAY >= start && TODAY < end) { const t = el("div", "todayline"); t.style.left = ((TODAY - start) * dw + dw / 2 - 1) + "px"; tr.append(t); }
+      for (const bk of list) {
+        const s = toN(bk.start), e = toN(bk.end);
+        let left = (s - start) * dw + dw / 2 + 1, right = (e - start) * dw + dw / 2 - 1;
+        const clipL = left < 0, clipR = right > width;
+        left = Math.max(0, left); right = Math.min(width, right);
+        const bar = el("button", "bar" + (bk.unsure ? " unsure" : "") + (clipL ? " cl" : "") + (clipR ? " cr" : ""));
+        bar.type = "button";
+        bar.style.left = left + "px"; bar.style.width = Math.max(10, right - left) + "px"; bar.style.top = (4 + bk._lane * 36) + "px";
+        bar.style.background = u.color; bar.style.color = textOn(u.color);
+        bar.append(document.createTextNode((clipL ? "‹ " : "") + (bk.guest || "Nimetön")));
+        if (bk.party) bar.append(el("span", "p", bk.party));
+        if (bk.time) bar.append(el("span", "p", "klo " + bk.time));
+        bar.title = [bk.guest, bk.party && "hlö " + bk.party, fmt(s) + " – " + fmt(e) + " (" + (e - s) + " yötä)", bk.time && "saapuu klo " + bk.time, bk.note, bk.source === "booking.com" && "Lähde: Booking.com", bk.unsure && "Tarkistettava"].filter(Boolean).join("\n");
+        bar.setAttribute("aria-label", bar.title.replace(/\n/g, ", "));
+        bar.addEventListener("click", ev => { ev.stopPropagation(); openBooking(bk); });
+        tr.append(bar);
+      }
+      tr.addEventListener("click", ev => {
+        const r = tr.getBoundingClientRect(), i = Math.floor((ev.clientX - r.left) / dw);
+        openBooking(null, { unit: u.id, start: toS(start + i), end: toS(start + i + 1) });
+      });
+      row.append(tr); grid.append(row);
+    }
+    board.append(grid);
+    renderLists();
+  }
+  function renderLists() {
+    const fill = (id, key) => {
+      const box = $(id); box.textContent = "";
+      const items = bookings.filter(b => { const n = toN(b[key]); return n >= TODAY && n < TODAY + 14; })
+        .sort((p, q) => p[key].localeCompare(q[key]) || (p.time || "").localeCompare(q.time || ""));
+      if (!items.length) { box.append(el("p", "sub", key === "start" ? "Ei saapuvia vieraita seuraavan kahden viikon aikana." : "Ei lähtöjä seuraavan kahden viikon aikana.")); return; }
+      for (const b of items) {
+        const u = unitById(b.unit) || { name: "?", color: "#888888" };
+        const row = el("div", "ev"); row.tabIndex = 0; row.setAttribute("role", "button");
+        const n = toN(b[key]);
+        const d = el("div", "d"); d.append(el("b", null, fmt(n)), document.createTextNode(n === TODAY ? "tänään" : n === TODAY + 1 ? "huomenna" : "+" + (n - TODAY) + " pv"));
+        const t = el("div", "t"), chip = el("span", "chip", u.name);
+        chip.style.background = u.color; chip.style.color = textOn(u.color);
+        t.append(chip, document.createTextNode((b.guest || "Nimetön") + (b.party ? " · " + b.party : "")));
+        t.append(el("small", null, [key === "start" && b.time && "klo " + b.time, (toN(b.end) - toN(b.start)) + " yötä", b.note].filter(Boolean).join(" · ")));
+        row.append(d, t);
+        row.addEventListener("click", () => openBooking(b));
+        row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openBooking(b); } });
+        box.append(row);
+      }
+    };
+    fill("arrivals", "start"); fill("departures", "end");
+  }
+
+  // ---------- booking dialog ----------
+  let editing = null, overlapAck = false;
+  const setMsg = (id, text, err) => { const m = $(id); m.textContent = text; m.className = "msg" + (err ? " err" : ""); };
+  function openBooking(bk, preset) {
+    if (!units.length) { $("unitsBtn").click(); return; }
+    editing = bk; overlapAck = false;
+    const sel = $("f-unit"); sel.textContent = "";
+    for (const u of units) { const o = el("option", null, u.name); o.value = u.id; sel.append(o); }
+    const v = bk || preset || { unit: units[0].id, start: toS(TODAY), end: toS(TODAY + 1) };
+    sel.value = v.unit;
+    $("f-guest").value = v.guest || ""; $("f-start").value = v.start || ""; $("f-end").value = v.end || "";
+    $("f-party").value = v.party || ""; $("f-time").value = v.time || ""; $("f-note").value = v.note || "";
+    $("f-unsure").checked = !!v.unsure;
+    $("f-source").textContent = bk && bk.source === "booking.com" ? "Tuotu Booking.comista. Päivät päivittyvät automaattisesti, nimi ja muut tiedot säilyvät." : "";
+    $("bkTitle").textContent = bk ? "Muokkaa varausta" : "Uusi varaus";
+    $("bkDelete").hidden = !bk; $("bkDelete").classList.remove("armed"); $("bkDelete").textContent = "Poista";
+    $("bkSave").textContent = "Tallenna";
+    setMsg("bkMsg", "");
+    $("bkOverlay").hidden = false;
+    setTimeout(() => (bk ? $("bkCancel") : $("f-guest")).focus(), 0);
+  }
+  const closeBooking = () => { $("bkOverlay").hidden = true; editing = null; };
+
+  $("bkForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const d = { unit: $("f-unit").value, guest: $("f-guest").value.trim(), start: $("f-start").value, end: $("f-end").value,
+      party: $("f-party").value.trim(), time: $("f-time").value.trim(), note: $("f-note").value.trim(), unsure: $("f-unsure").checked };
+    if (!d.guest) return setMsg("bkMsg", "Kirjoita vieraan nimi.", true);
+    if (!d.start || !d.end) return setMsg("bkMsg", "Anna saapumis- ja lähtöpäivä.", true);
+    if (toN(d.end) <= toN(d.start)) return setMsg("bkMsg", "Lähtöpäivän pitää olla saapumisen jälkeen.", true);
+    const clash = bookings.filter(b => b !== editing && b.unit === d.unit && toN(b.start) < toN(d.end) && toN(b.end) > toN(d.start));
+    if (clash.length && !overlapAck) {
+      overlapAck = true; $("bkSave").textContent = "Tallenna silti";
+      return setMsg("bkMsg", "Päällekkäin: " + clash.map(c => c.guest + " " + fmt(toN(c.start)) + "–" + fmt(toN(c.end))).join(", ") + ". Tarkista päivät tai tallenna silti.", true);
+    }
+    const row = { id: editing ? editing.id : "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      unit: d.unit, guest: d.guest, start_date: d.start, end_date: d.end, party: d.party, arrival_time: d.time, note: d.note,
+      unsure: d.unsure, updated_at: new Date().toISOString() };
+    $("bkSave").disabled = true;
+    const { error } = editing ? await sb.from("bookings").update(row).eq("id", row.id) : await sb.from("bookings").insert(row);
+    $("bkSave").disabled = false;
+    if (error) return setMsg("bkMsg", errText(error), true);
+    closeBooking(); load();
+  });
+  $("bkDelete").addEventListener("click", async () => {
+    const btn = $("bkDelete");
+    if (!btn.classList.contains("armed")) { btn.classList.add("armed"); btn.textContent = "Vahvista poisto"; return; }
+    const { error } = await sb.from("bookings").delete().eq("id", editing.id);
+    if (error) return setMsg("bkMsg", errText(error), true);
+    closeBooking(); load();
+  });
+  $("bkCancel").addEventListener("click", closeBooking);
+  $("bkOverlay").addEventListener("click", e => { if (e.target === $("bkOverlay")) closeBooking(); });
+  ["f-start","f-end","f-unit"].forEach(id => $(id).addEventListener("change", () => { overlapAck = false; $("bkSave").textContent = "Tallenna"; }));
+
+  // ---------- units dialog ----------
+  function renderUnits() {
+    const box = $("unitList"); box.textContent = "";
+    for (const u of units) {
+      const r = el("div", "unitrow");
+      const c = el("input"); c.type = "color"; c.value = u.color; c.id = "uc-" + u.id; c.setAttribute("aria-label", "Väri: " + u.name);
+      const n = el("input"); n.type = "text"; n.value = u.name; n.id = "un-" + u.id; n.setAttribute("aria-label", "Nimi");
+      const del = el("button", "btn danger", "Poista"); del.type = "button";
+      const count = bookings.filter(b => b.unit === u.id).length;
+      const save = async patch => { const { error } = await sb.from("units").update(patch).eq("id", u.id); if (error) setMsg("unMsg", errText(error), true); else load(); };
+      c.addEventListener("change", () => save({ color: c.value }));
+      n.addEventListener("change", () => { const v = n.value.trim(); if (v) save({ name: v }); });
+      del.addEventListener("click", async () => {
+        if (!del.classList.contains("armed")) { del.classList.add("armed"); del.textContent = count ? "Poista + " + count + " varausta" : "Vahvista"; return; }
+        const { error } = await sb.from("units").delete().eq("id", u.id);
+        if (error) setMsg("unMsg", errText(error), true); else load();
+      });
+      r.append(c, n, del); box.append(r);
+    }
+  }
+  $("unitsBtn").addEventListener("click", () => { renderUnits(); setMsg("unMsg", ""); $("unOverlay").hidden = false; });
+  $("unClose").addEventListener("click", () => $("unOverlay").hidden = true);
+  $("unOverlay").addEventListener("click", e => { if (e.target === $("unOverlay")) $("unOverlay").hidden = true; });
+  $("nu-add").addEventListener("click", async () => {
+    const name = $("nu-name").value.trim();
+    if (!name) return setMsg("unMsg", "Kirjoita kohteelle nimi.", true);
+    const order = units.reduce((m, u) => Math.max(m, u.sort_order || 0), 0) + 1;
+    const { error } = await sb.from("units").insert({ id: "u" + Date.now().toString(36), name, color: $("nu-color").value, sort_order: order });
+    if (error) return setMsg("unMsg", errText(error), true);
+    $("nu-name").value = ""; setMsg("unMsg", "Lisätty: " + name); load();
+  });
+
+  // ---------- password ----------
+  $("pwBtn").addEventListener("click", () => { $("pw1").value = $("pw2").value = ""; setMsg("pwMsg", ""); $("pwOverlay").hidden = false; $("pw1").focus(); });
+  $("pwCancel").addEventListener("click", () => $("pwOverlay").hidden = true);
+  $("pwForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const p1 = $("pw1").value, p2 = $("pw2").value;
+    if (p1.length < 10) return setMsg("pwMsg", "Salasanassa pitää olla vähintään 10 merkkiä.", true);
+    if (p1 !== p2) return setMsg("pwMsg", "Salasanat eivät täsmää.", true);
+    const { error } = await sb.auth.updateUser({ password: p1 });
+    if (error) return setMsg("pwMsg", "Salasanan vaihto ei onnistunut: " + error.message, true);
+    setMsg("pwMsg", "Salasana vaihdettu.");
+    setTimeout(() => $("pwOverlay").hidden = true, 1200);
+  });
+
+  // ---------- toolbar ----------
+  $("prev").addEventListener("click", () => { ym.m--; if (ym.m < 0) { ym.m = 11; ym.y--; } render(); });
+  $("next").addEventListener("click", () => { ym.m++; if (ym.m > 11) { ym.m = 0; ym.y++; } render(); });
+  $("todayBtn").addEventListener("click", () => { ym = { y: now.getFullYear(), m: now.getMonth() }; render(); $("board").scrollLeft = Math.max(0, (TODAY - range().start - 3) * dwPx()); });
+  document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => { span = +b.dataset.m; try { localStorage.setItem("vk-span", span); } catch (e) {} render(); }));
+  $("newBtn").addEventListener("click", () => openBooking(null));
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { closeBooking(); $("unOverlay").hidden = true; $("pwOverlay").hidden = true; } });
+  window.addEventListener("resize", () => { clearTimeout(window._rt); window._rt = setTimeout(render, 150); });
+
+  // ---------- auth ----------
+  let started = false;
+  function showApp(session) {
+    $("loginView").hidden = true; $("appView").hidden = false;
+    $("userEmail").textContent = session.user.email || "";
+    if (!started) { started = true; render(); load(); subscribe(); }
+  }
+  function showLogin() { $("appView").hidden = true; $("loginView").hidden = false; started = false; units = []; bookings = []; loaded = false; }
+  $("loginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    setMsg("loginMsg", ""); $("loginBtn").disabled = true;
+    const { error } = await sb.auth.signInWithPassword({ email: $("l-email").value.trim(), password: $("l-pass").value });
+    $("loginBtn").disabled = false;
+    if (error) setMsg("loginMsg", "Kirjautuminen ei onnistunut. Tarkista sähköposti ja salasana.", true);
+  });
+  $("logoutBtn").addEventListener("click", () => sb.auth.signOut());
+  sb.auth.onAuthStateChange((_ev, session) => { if (session) showApp(session); else showLogin(); });
+  sb.auth.getSession().then(({ data }) => { if (data.session) showApp(data.session); else showLogin(); });
+})();
+</script>
+</body>
+</html>

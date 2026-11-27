@@ -1,0 +1,4 @@
+*.sql.local
+siirto.sql
+booking-ical.json
+__pycache__/

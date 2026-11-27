@@ -1,0 +1,33 @@
+name: Booking.com-synkronointi
+
+on:
+  schedule:
+    - cron: "7 * * * *"   # kerran tunnissa
+  workflow_dispatch: {}    # käsin ajo Actions-välilehdeltä
+
+permissions:
+  actions: write   # ajastuksen pitäminen päällä
+  contents: read
+
+concurrency:
+  group: booking-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Synkronoi
+        env:
+          SUPABASE_URL: https://onrjbjxskjknuzyvzhdh.supabase.co
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          BOOKING_ICAL: ${{ secrets.BOOKING_ICAL }}
+        run: python3 -I sync/booking_sync.py
+      - name: Pidä ajastus päällä
+        # GitHub poistaa ajastukset käytöstä 60 päivän hiljaiselon jälkeen; tämä nollaa laskurin.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/booking-sync.yml/enable"
