@@ -53,6 +53,13 @@ create policy "members all bookings" on public.bookings for all to authenticated
 
 revoke all on public.members, public.units, public.bookings from anon;
 
+-- Uusissa projekteissa taulut eivät ole oletuksena rajapinnan käytössä: anna oikeudet erikseen.
+-- Rivikohtaiset säännöt yllä rajaavat silti näkyvyyden jäsenille.
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on public.units, public.bookings to authenticated, service_role;
+grant select on public.members to authenticated, service_role;
+grant execute on function public.is_member() to authenticated;
+
 -- Reaaliaikaiset päivitykset sivulle
 do $$ begin
   alter publication supabase_realtime add table public.units, public.bookings;
