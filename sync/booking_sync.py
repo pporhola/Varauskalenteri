@@ -194,13 +194,29 @@ def main():
             with urllib.request.urlopen(req, timeout=30) as r:
                 feeds[unit] = parse_ics(r.read().decode("utf-8", errors="replace"))
         except Exception as exc:
-            errors.append(f"{unit}: syötteen haku epäonnistui ({type(exc).__name__})")
+            code = getattr(exc, "code", "")
+            errors.append(f"{unit}: syötteen haku epäonnistui ({type(exc).__name__} {code})".strip())
 
     block_units = {u.strip() for u in os.environ.get("BLOCK_UNITS", "").split(",") if u.strip()}
-    ops, summary = plan(bookings, feeds, dt.date.today().isoformat(), block_units)
+    today = dt.date.today().isoformat()
+    ops, summary = plan(bookings, feeds, today, block_units)
     for line in summary + errors:
         print(line)
     print(f"{len(ops)} muutosta, {len(errors)} virhettä")
+    # Julkinen yhteenveto (GitHubin Annotations): vain lukumääriä, ei nimiä eikä päiviä
+    for unit in feeds_cfg:
+        if unit not in feeds:
+            continue
+        future = sum(1 for e in feeds[unit] if e["end"] >= today)
+        rows = sum(1 for b in bookings if b["unit"] == unit and b["end_date"] >= today)
+        tag = f"({unit})"
+        n_new = sum(1 for s in summary if s.startswith("Uusi") and tag in s)
+        n_conf = sum(1 for s in summary if s.startswith("Ristiriita") and tag in s)
+        n_other = sum(1 for s in summary if tag in s) - n_new - n_conf
+        print(f"::notice::{unit}: syötteessä {future} tulevaa, kalenterissa {rows} tulevaa, "
+              f"uusia {n_new}, ristiriitoja {n_conf}, muita muutoksia {n_other}")
+    for e in errors:
+        print(f"::warning::{e}")
     if dry:
         return
     for op, doc_id, body in ops:
