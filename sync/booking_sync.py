@@ -66,12 +66,69 @@ def parse_ics(text):
     return out
 
 
-def plan(bookings, feeds, today):
+def plan_blocks(unit, events, docs, today):
+    """Kohteet, joiden syöte yhdistää peräkkäiset varaukset yhdeksi jaksoksi ja vaihtaa tunnisteita.
+    Olemassa oleviin varauksiin ei kosketa. Lisätään vain varatut yöt, joita kalenterissa ei vielä ole;
+    koskemattomat (nimeämättömät) tällä tavalla lisätyt varaukset poistetaan, jos niiden yöt eivät ole enää varattuja."""
+    ops, summary = [], []
+    D = dt.date.fromisoformat
+    mine = [d for d in docs.values() if d["unit"] == unit]
+    covered = set()
+    for d in mine:
+        n = D(d["start_date"])
+        while n < D(d["end_date"]):
+            covered.add(n)
+            n += dt.timedelta(days=1)
+    booked = set()
+    for ev in events:
+        if ev["end"] < today:
+            continue
+        if (D(ev["end"]) - D(ev["start"])).days > MAX_NIGHTS:
+            summary.append(f"Ohitettu pitkä suljettu jakso ({unit}): {ev['start']} – {ev['end']}")
+            continue
+        n = max(D(ev["start"]), D(today))
+        while n < D(ev["end"]):
+            booked.add(n)
+            n += dt.timedelta(days=1)
+    gaps = sorted(booked - covered)
+    ranges = []
+    for n in gaps:
+        if ranges and ranges[-1][1] == n:
+            ranges[-1][1] = n + dt.timedelta(days=1)
+        else:
+            ranges.append([n, n + dt.timedelta(days=1)])
+    for s, e in ranges:
+        row = {"id": "bcom-" + hashlib.sha1(f"{unit}|{s}|{e}".encode()).hexdigest()[:16], "unit": unit,
+               "guest": "Booking.com", "start_date": s.isoformat(), "end_date": e.isoformat(), "party": "",
+               "arrival_time": "", "note": "Booking.comissa varattu. Tarkista varauksen tiedot Booking.comista",
+               "unsure": True, "source": "booking.com-jakso", "booking_uid": None}
+        ops.append(("insert", row["id"], row))
+        summary.append(f"Uusi varattu jakso ({unit}): {s} – {e}")
+    for d in mine:
+        if d.get("source") == "booking.com-jakso" and d["guest"] == "Booking.com" and d["end_date"] > today:
+            n, free = max(D(d["start_date"]), D(today)), True
+            while n < D(d["end_date"]):
+                if n in booked:
+                    free = False
+                    break
+                n += dt.timedelta(days=1)
+            if free:
+                ops.append(("delete", d["id"], None))
+                summary.append(f"Poistettu, ei enää varattu ({unit}): {d['start_date']} – {d['end_date']}")
+    return ops, summary
+
+
+def plan(bookings, feeds, today, block_units=()):
     """bookings: list of db rows; feeds: {unit: [events]} -> (ops, summary)."""
     ops, summary = [], []
     docs = {b["id"]: b for b in bookings}
     by_uid = {b["booking_uid"]: b for b in bookings if b.get("booking_uid")}
     for unit, events in feeds.items():
+        if unit in block_units:
+            o, s = plan_blocks(unit, events, docs, today)
+            ops += o
+            summary += s
+            continue
         seen = set()
         for ev in events:
             if ev["end"] < today:
@@ -81,7 +138,7 @@ def plan(bookings, feeds, today):
                 d = by_uid[ev["uid"]]
                 if (d["start_date"], d["end_date"], d["unit"]) != (ev["start"], ev["end"], unit):
                     ops.append(("update", d["id"], {"start_date": ev["start"], "end_date": ev["end"], "unit": unit}))
-                    summary.append(f"Päivitetty {d['guest']} ({unit}): {ev['start']} – {ev['end']}")
+                    summary.append(f"Päivitetty ({unit}): {ev['start']} – {ev['end']}")
                 continue
             nights = (dt.date.fromisoformat(ev["end"]) - dt.date.fromisoformat(ev["start"])).days
             if nights > MAX_NIGHTS:
@@ -98,10 +155,10 @@ def plan(bookings, feeds, today):
                     patch.update({"start_date": ev["start"], "end_date": ev["end"]})
                 ops.append(("update", match["id"], patch))
                 match["booking_uid"] = ev["uid"]
-                summary.append(f"Linkitetty: {match['guest']} ({unit}) {ev['start']} – {ev['end']}")
+                summary.append(f"Linkitetty ({unit}): {ev['start']} – {ev['end']}")
                 continue
             if overlaps:
-                names = ", ".join(f"{d['guest']} {d['start_date']} – {d['end_date']}" for d in overlaps)
+                names = ", ".join(f"{d['start_date']} – {d['end_date']}" for d in overlaps)
                 summary.append(f"Ristiriita, ei tuotu ({unit}): {ev['start']} – {ev['end']} / {names}")
                 continue
             row = {"id": "bcom-" + hashlib.sha1(ev["uid"].encode()).hexdigest()[:16], "unit": unit,
@@ -114,7 +171,7 @@ def plan(bookings, feeds, today):
             if (d.get("source") == "booking.com" and d["unit"] == unit and d.get("booking_uid")
                     and d["booking_uid"] not in seen and d["end_date"] >= today):
                 ops.append(("delete", d["id"], None))
-                summary.append(f"Poistettu (peruttu): {d['guest']} ({unit}) {d['start_date']} – {d['end_date']}")
+                summary.append(f"Poistettu, peruttu ({unit}): {d['start_date']} – {d['end_date']}")
     return ops, summary
 
 
@@ -139,7 +196,8 @@ def main():
         except Exception as exc:
             errors.append(f"{unit}: syötteen haku epäonnistui ({type(exc).__name__})")
 
-    ops, summary = plan(bookings, feeds, dt.date.today().isoformat())
+    block_units = {u.strip() for u in os.environ.get("BLOCK_UNITS", "").split(",") if u.strip()}
+    ops, summary = plan(bookings, feeds, dt.date.today().isoformat(), block_units)
     for line in summary + errors:
         print(line)
     print(f"{len(ops)} muutosta, {len(errors)} virhettä")

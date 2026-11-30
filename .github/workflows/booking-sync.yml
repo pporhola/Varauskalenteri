@@ -25,6 +25,8 @@ jobs:
       - name: Synkronoi
         env:
           SUPABASE_URL: https://onrjbjxskjknuzyvzhdh.supabase.co
+          # Kohteet, joiden Booking.com-syöte yhdistää peräkkäiset varaukset (ei pysyviä tunnisteita)
+          BLOCK_UNITS: lapin-kansa
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           BOOKING_ICAL: ${{ secrets.BOOKING_ICAL }}
         run: python3 -I sync/booking_sync.py
