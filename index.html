@@ -69,7 +69,8 @@ button, select, input, textarea { font: inherit; color: inherit; }
 .day span { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .day.today b { color: var(--today); }
 .mlabel { position: absolute; top: 4px; font-family: var(--display); font-weight: 600; font-size: 13px; padding-left: 6px; white-space: nowrap; }
-.bar { position: absolute; height: 30px; border-radius: 6px; border: 0; padding: 0 7px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; z-index: 1; box-shadow: 0 1px 0 rgba(0,0,0,0.12); text-align: left; }
+.bar { position: absolute; height: 30px; border-radius: 6px; border: 0; padding: 0 7px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; overflow: clip; text-overflow: ellipsis; cursor: pointer; z-index: 1; box-shadow: 0 1px 0 rgba(0,0,0,0.12); text-align: left; }
+.bt { position: sticky; left: calc(var(--label-w) + 7px); display: flex; align-items: center; gap: 4px; }
 .bar .p { font-weight: 400; opacity: 0.85; }
 .bar.unsure { outline: 2px dashed currentColor; outline-offset: -3px; }
 .bar.new { box-shadow: 0 0 0 3px var(--new); animation: newpulse 1.6s ease-in-out infinite; z-index: 2; }
@@ -246,7 +247,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const dwPx = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--dw")) || 42;
 
-  let units = [], bookings = [], loaded = false;
+  let units = [], bookings = [], loaded = false, opened = false;
   let ym = { y: now.getFullYear(), m: now.getMonth() };
   let span = 2;
   try { const s = +localStorage.getItem("vk-span"); if (s >= 1 && s <= 3) span = s; } catch (e) {}
@@ -282,7 +283,9 @@ button, select, input, textarea { font: inherit; color: inherit; }
       const m = await sb.from("members").select("email");
       if (!m.error && !m.data.length) showNotice("Tunnuksellasi ei ole vielä pääsyä tähän kalenteriin. Pyydä ylläpitäjää lisäämään sähköpostiosoitteesi.");
     } else $("notice").hidden = true;
-    render(); if (!$("unOverlay").hidden) renderUnits();
+    render();
+    if (!opened && units.length) { opened = true; scrollToDay(TODAY); }
+    if (!$("unOverlay").hidden) renderUnits();
   }
   let reloadTimer;
   const scheduleReload = () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(load, 300); };
@@ -301,6 +304,8 @@ button, select, input, textarea { font: inherit; color: inherit; }
     const end = Math.round(Date.UTC(ym.y, ym.m + span, 1) / DAY);
     return { start, end, days: end - start };
   }
+  // Vierittää aikajanan niin, että päivä n on vasemmassa reunassa (yksi edeltävä päivä näkyvissä)
+  function scrollToDay(n) { $("board").scrollLeft = Math.max(0, (n - range().start - 1) * dwPx()); }
   function render() {
     const { start, end, days } = range();
     const dw = dwPx();
@@ -354,10 +359,11 @@ button, select, input, textarea { font: inherit; color: inherit; }
         bar.type = "button";
         bar.style.left = left + "px"; bar.style.width = Math.max(10, right - left) + "px"; bar.style.top = (4 + bk._lane * 36) + "px";
         bar.style.background = u.color; bar.style.color = textOn(u.color);
-        if (fresh) bar.append(el("span", "nb", "UUSI"));
-        bar.append(document.createTextNode((clipL ? "‹ " : "") + (bk.guest || "Nimetön")));
-        if (bk.party) bar.append(el("span", "p", bk.party));
-        if (bk.time) bar.append(el("span", "p", "klo " + bk.time));
+        const bt = el("span", "bt"); bar.append(bt);
+        if (fresh) bt.append(el("span", "nb", "UUSI"));
+        bt.append(document.createTextNode((clipL ? "‹ " : "") + (bk.guest || "Nimetön")));
+        if (bk.party) bt.append(el("span", "p", bk.party));
+        if (bk.time) bt.append(el("span", "p", "klo " + bk.time));
         bar.title = [bk.guest, bk.party && "hlö " + bk.party, fmt(s) + " – " + fmt(e) + " (" + (e - s) + " yötä)", bk.time && "saapuu klo " + bk.time, bk.note, bk.source === "booking.com" && "Lähde: Booking.com", bk.unsure && "Tarkistettava"].filter(Boolean).join("\n");
         bar.setAttribute("aria-label", bar.title.replace(/\n/g, ", "));
         bar.addEventListener("click", ev => { ev.stopPropagation(); openBooking(bk); });
@@ -386,7 +392,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
         (b.createdBy ? ", lisääjä " + b.createdBy : b.source === "booking.com" ? ", Booking.com" : ""));
       btn.type = "button";
       btn.addEventListener("click", () => {
-        const d = new Date(toN(b.start) * DAY); ym = { y: d.getUTCFullYear(), m: d.getUTCMonth() }; render(); openBooking(b);
+        const d = new Date(toN(b.start) * DAY); ym = { y: d.getUTCFullYear(), m: d.getUTCMonth() }; render(); scrollToDay(toN(b.start)); openBooking(b);
       });
       li.append(btn); ul.append(li);
     }
@@ -524,13 +530,19 @@ button, select, input, textarea { font: inherit; color: inherit; }
   });
 
   // ---------- toolbar ----------
-  $("prev").addEventListener("click", () => { ym.m--; if (ym.m < 0) { ym.m = 11; ym.y--; } render(); });
-  $("next").addEventListener("click", () => { ym.m++; if (ym.m > 11) { ym.m = 0; ym.y++; } render(); });
-  $("todayBtn").addEventListener("click", () => { ym = { y: now.getFullYear(), m: now.getMonth() }; render(); $("board").scrollLeft = Math.max(0, (TODAY - range().start - 3) * dwPx()); });
+  $("prev").addEventListener("click", () => { ym.m--; if (ym.m < 0) { ym.m = 11; ym.y--; } render(); $("board").scrollLeft = 0; });
+  $("next").addEventListener("click", () => { ym.m++; if (ym.m > 11) { ym.m = 0; ym.y++; } render(); $("board").scrollLeft = 0; });
+  $("todayBtn").addEventListener("click", () => { ym = { y: now.getFullYear(), m: now.getMonth() }; render(); scrollToDay(TODAY); });
   document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => { span = +b.dataset.m; try { localStorage.setItem("vk-span", span); } catch (e) {} render(); }));
   $("newBtn").addEventListener("click", () => openBooking(null));
   document.addEventListener("keydown", e => { if (e.key === "Escape") { closeBooking(); $("unOverlay").hidden = true; $("pwOverlay").hidden = true; } });
   window.addEventListener("resize", () => { clearTimeout(window._rt); window._rt = setTimeout(render, 150); });
+
+  // Auki jäänyt sivu ladataan uudelleen, kun siihen palataan toisena päivänä (ei kesken muokkauksen)
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && new Date().toDateString() !== now.toDateString()
+      && ["bkOverlay", "unOverlay", "pwOverlay"].every(id => $(id).hidden)) location.reload();
+  });
 
   // ---------- auth ----------
   let started = false;
@@ -540,7 +552,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
     myEmail = (session.user.email || "").toLowerCase();
     if (!started) { started = true; render(); load(); subscribe(); }
   }
-  function showLogin() { $("appView").hidden = true; $("loginView").hidden = false; started = false; units = []; bookings = []; loaded = false; }
+  function showLogin() { $("appView").hidden = true; $("loginView").hidden = false; started = false; units = []; bookings = []; loaded = false; opened = false; }
   $("loginForm").addEventListener("submit", async e => {
     e.preventDefault();
     setMsg("loginMsg", ""); $("loginBtn").disabled = true;
