@@ -175,6 +175,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
   </div>
 
   <section class="lists">
+    <div class="panel"><h2>Uusimmat varaukset</h2><div id="latest"></div></div>
     <div class="panel"><h2>Saapuvat, seuraavat 14 päivää</h2><div id="arrivals"></div></div>
     <div class="panel"><h2>Lähtevät, seuraavat 14 päivää</h2><div id="departures"></div></div>
   </section>
@@ -262,7 +263,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
   // ---------- data ----------
   const fromRow = r => ({ id: r.id, unit: r.unit, guest: r.guest, start: r.start_date, end: r.end_date, party: r.party,
     time: r.arrival_time, note: r.note, unsure: r.unsure, source: r.source, bookingUid: r.booking_uid,
-    createdAt: r.created_at || null, createdBy: (r.created_by || "").toLowerCase() });
+    createdAt: r.created_at || null, addedAt: r.created_at || r.updated_at || null, createdBy: (r.created_by || "").toLowerCase() });
   let myEmail = "", lastSeen = null;
   const isNew = b => !!(lastSeen && b.createdAt && new Date(b.createdAt) > lastSeen && b.createdBy !== myEmail);
   async function load() {
@@ -378,6 +379,11 @@ button, select, input, textarea { font: inherit; color: inherit; }
     board.append(grid);
     renderLists();
   }
+  // Siirtää kalenterin varauksen kohdalle ja avaa sen
+  function showBooking(b) {
+    const d = new Date(toN(b.start) * DAY); ym = { y: d.getUTCFullYear(), m: d.getUTCMonth() };
+    render(); scrollToDay(toN(b.start)); openBooking(b);
+  }
   function renderNew() {
     const items = bookings.filter(isNew).sort((p, q) => p.start.localeCompare(q.start));
     document.title = (items.length ? "(" + items.length + ") " : "") + "Varauskalenteri";
@@ -391,9 +397,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
         u.name + ": " + (b.guest || "Nimetön") + (b.party ? " (" + b.party + ")" : "") + ", " + fmt(toN(b.start)) + " – " + fmt(toN(b.end)) +
         (b.createdBy ? ", lisääjä " + b.createdBy : b.source === "booking.com" ? ", Booking.com" : ""));
       btn.type = "button";
-      btn.addEventListener("click", () => {
-        const d = new Date(toN(b.start) * DAY); ym = { y: d.getUTCFullYear(), m: d.getUTCMonth() }; render(); scrollToDay(toN(b.start)); openBooking(b);
-      });
+      btn.addEventListener("click", () => showBooking(b));
       li.append(btn); ul.append(li);
     }
   }
@@ -425,7 +429,30 @@ button, select, input, textarea { font: inherit; color: inherit; }
         box.append(row);
       }
     };
-    fill("arrivals", "start"); fill("departures", "end");
+    renderLatest(); fill("arrivals", "start"); fill("departures", "end");
+  }
+
+  // Viimeksi lisätyt varaukset, jotka eivät ole vielä päättyneet
+  const LATEST_MAX = 8;
+  function renderLatest() {
+    const box = $("latest"); box.textContent = "";
+    const items = bookings.filter(b => b.addedAt && toN(b.end) >= TODAY)
+      .sort((p, q) => new Date(q.addedAt) - new Date(p.addedAt) || p.start.localeCompare(q.start)).slice(0, LATEST_MAX);
+    if (!items.length) { box.append(el("p", "sub", "Ei tulevia varauksia.")); return; }
+    for (const b of items) {
+      const u = unitById(b.unit) || { name: "?", color: "#888888" };
+      const row = el("div", "ev"); row.tabIndex = 0; row.setAttribute("role", "button");
+      const a = new Date(b.addedAt), n = Math.round(Date.UTC(a.getFullYear(), a.getMonth(), a.getDate()) / DAY), ago = TODAY - n;
+      const d = el("div", "d"); d.append(el("b", null, fmt(n)), document.createTextNode(ago <= 0 ? "tänään" : ago === 1 ? "eilen" : ago + " pv sitten"));
+      const t = el("div", "t"), chip = el("span", "chip", u.name);
+      chip.style.background = u.color; chip.style.color = textOn(u.color);
+      t.append(chip, document.createTextNode((b.guest || "Nimetön") + (b.party ? " · " + b.party : "")));
+      t.append(el("small", null, fmt(toN(b.start)) + " – " + fmt(toN(b.end)) + " · " + (toN(b.end) - toN(b.start)) + " yötä"));
+      row.append(d, t);
+      row.addEventListener("click", () => showBooking(b));
+      row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showBooking(b); } });
+      box.append(row);
+    }
   }
 
   // ---------- booking dialog ----------

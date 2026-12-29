@@ -3,7 +3,7 @@
 -- Milloin ja kuka varauksen lisäsi (synkronoinnin lisäämillä tekijä on tyhjä = Booking.com)
 alter table public.bookings add column if not exists created_at timestamptz;
 alter table public.bookings add column if not exists created_by text;
-update public.bookings set created_at = now() - interval '30 days' where created_at is null;
+update public.bookings set created_at = coalesce(updated_at, now() - interval '30 days') where created_at is null;
 alter table public.bookings alter column created_at set default now();
 alter table public.bookings alter column created_at set not null;
 alter table public.bookings alter column created_by set default (auth.jwt() ->> 'email');
